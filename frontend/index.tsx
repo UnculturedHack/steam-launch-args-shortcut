@@ -1,4 +1,4 @@
-import { definePlugin, playSectionClasses, appDetailsClasses } from 'millennium';
+import { definePlugin, playSectionClasses, appDetailsClasses, TextField } from 'millennium';
 import { log, renderComponent, waitForElement } from './utils';
 import { onPopupCreate, onLocationChange, PopupType } from 'steambrew-utils/watchers';
 
@@ -17,6 +17,18 @@ async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 	const appDetails = globalThis.window.appDetailsStore.GetAppDetails(appId);
 	let strOptions = appDetails ? appDetails.strLaunchOptions : "";
 	const PlayBar = playSectionClasses;
+	const localizationManager = globalThis.window.LocalizationManager as
+		Window["LocalizationManager"] & {
+			LocalizeString(token: string): string;
+		};
+	const token = "SteamUI_GamePropertiesContent_LaunchOptions";
+	const label = localizationManager.LocalizeString(`#${token}`);
+	const launchOptionsLabel =
+		label && label !== `#${token}`
+			? label
+			: localizationManager.m_mapTokens.get(token) ??
+				localizationManager.m_mapFallbackTokens.get(token) ??
+				"LAUNCH OPTIONS";
 	const shortcut = (
 		<div
 			className={`${PlayBar.GameStat} ${PlayBar.LastPlayed} Panel`}
@@ -24,9 +36,9 @@ async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 			<div className={PlayBar.GameStatRight}>
 				<div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px" }}>
 					<div className={PlayBar.PlayBarLabel}>
-						LAUNCH OPTIONS
+						{launchOptionsLabel}
 					</div>
-					<input 
+					<TextField 
 						id={`launch-options-input-${appId}`}
 						onChange={(e) => { 
 							globalThis.window.SteamClient.Apps.SetAppLaunchOptions(appId, e.currentTarget.value);
@@ -34,13 +46,14 @@ async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 						spellCheck="false" 
 						style={{
 							width: "150px",
-							height: "15px",
+							height: "12px",
 							fontSize: "12px",
+							boxSizing: "border-box",
 							fontFamily: "\"Motiva Sans\", Arial, Helvetica, sans-serif",
 							color: "hsla(0, 0%, 100%, .52)",
 							background: "rgba(59, 63, 72, 0.5)",
 						}}
-						type="text" 
+						
 						defaultValue={strOptions}
 					/>
 				</div>
