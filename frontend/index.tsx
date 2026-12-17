@@ -27,7 +27,9 @@ function findVisibleStatsTarget(window: Window): { parent: Element; anchor: Elem
 
     for (const parent of Array.from(window.document.querySelectorAll(parentElemSelector))) {
         const anchor = parent.querySelector(anchorElemSelector);
-        if (!anchor) continue;
+        if (!anchor) {
+			continue;
+		}
 
         const rect = anchor.getBoundingClientRect();
         if (
@@ -94,7 +96,7 @@ function getLocalizedLaunchOptionsText(): string {
 
 	const launchOptionsPropToken = "AppProperties_LaunchOptionsSection";
 	const localizedLabelText = localizationManager.LocalizeString(`#${launchOptionsPropToken}`);
-	
+
 	return localizedLabelText && localizedLabelText !== `#${launchOptionsPropToken}` ? 
 		localizedLabelText : localizationManager.m_mapTokens.get(launchOptionsPropToken) ??
 		localizationManager.m_mapFallbackTokens.get(launchOptionsPropToken) ?? 
@@ -209,7 +211,9 @@ function initializePlugin(): () => void {
 				} 
 
 				const appId = Number(pathname.split("/")[3]);
-				if (Number.isNaN(appId)) return;
+				if (Number.isNaN(appId)) {
+					return;
+				}
 
 				await patch(pw, appId);
 				window.SteamClient.Apps.RegisterForAppDetails(appId, (app) => {
