@@ -1,8 +1,11 @@
-import { definePlugin, playSectionClasses, appDetailsClasses, TextField } from 'millennium';
+import { definePlugin, playSectionClasses, TextField } from 'millennium';
 import { log, renderComponent, waitForElement } from './utils';
 import { onPopupCreate, onLocationChange, PopupType } from 'steambrew-utils/watchers';
 
-const adoPanelSelector = `.${appDetailsClasses.AppDetailsOverviewPanel}.AppDetailsOverviewPanel.Panel`;
+const parentSelector = `.${playSectionClasses.GameStatsSection}`;
+const anchorSelector = `.${playSectionClasses.GameStat}.${playSectionClasses.Playtime}`;
+const playButtonSelector = `.${playSectionClasses.ActionSection} [role="button"]`;
+const targetWaitSelector = `${parentSelector} ${anchorSelector}, ${playButtonSelector}`;
 
 async function patch(window: Window, appId: number) {
 	const details = globalThis.window.appDetailsStore.GetAppDetails(appId);
@@ -13,15 +16,90 @@ async function patch(window: Window, appId: number) {
 	await renderLaunchOptionsShortcut(window, appId);
 }
 
+function findVisibleStatsTarget(
+    window: Window,
+): { parent: Element; anchor: Element } | undefined {
+    const achievementsSelector = `.${playSectionClasses.MiniAchievements}`;
+    const candidates: Array<{
+        parent: Element;
+        anchor: Element;
+        top: number;
+        hasAchievements: boolean;
+    }> = [];
+
+    for (const parent of Array.from(
+        window.document.querySelectorAll(parentSelector),
+    )) {
+        const anchor = parent.querySelector(anchorSelector);
+        if (!anchor) continue;
+
+        const rect = anchor.getBoundingClientRect();
+        if (
+            rect.width === 0 ||
+            rect.height === 0 ||
+            rect.right <= 0 ||
+            rect.bottom <= 0 ||
+            rect.left >= window.innerWidth ||
+            rect.top >= window.innerHeight
+        ) {
+            continue;
+        }
+
+        candidates.push({
+            parent,
+            anchor,
+            top: rect.top,
+            hasAchievements: !!parent.querySelector(achievementsSelector),
+        });
+    }
+
+    if (candidates.length > 0) {
+        const withAchievements = candidates.filter(
+            (candidate) => candidate.hasAchievements,
+        );
+        const pool = withAchievements.length > 0 ? withAchievements : candidates;
+        const target = pool.reduce((lowest, candidate) =>
+            candidate.top > lowest.top ? candidate : lowest,
+        );
+
+        return { parent: target.parent, anchor: target.anchor };
+    }
+
+    const playButtonCandidates = Array.from(
+        window.document.querySelectorAll(playButtonSelector),
+    )
+        .map((button) => ({
+            button,
+            rect: button.getBoundingClientRect(),
+        }))
+        .filter(({ button, rect }) =>
+            !!button.textContent?.trim() &&
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.right > 0 &&
+            rect.bottom > 0 &&
+            rect.left < window.innerWidth &&
+            rect.top < window.innerHeight
+        );
+
+    if (playButtonCandidates.length === 0) return undefined;
+
+    const selected = playButtonCandidates.reduce((lowest, candidate) =>
+        candidate.rect.top > lowest.rect.top ? candidate : lowest,
+    );
+    const parent = selected.button.parentElement;
+
+    if (!parent) return undefined;
+
+    return { parent, anchor: selected.button };
+}
+
 async function renderLaunchOptionsShortcut(window: Window, appId: number) {
-	const appDetails = globalThis.window.appDetailsStore.GetAppDetails(appId);
-	let strOptions = appDetails ? appDetails.strLaunchOptions : "";
-	const PlayBar = playSectionClasses;
 	const localizationManager = globalThis.window.LocalizationManager as
 		Window["LocalizationManager"] & {
 			LocalizeString(token: string): string;
 		};
-	const token = "SteamUI_GamePropertiesContent_LaunchOptions";
+	const token = "AppProperties_LaunchOptionsSection";
 	const label = localizationManager.LocalizeString(`#${token}`);
 	const launchOptionsLabel =
 		label && label !== `#${token}`
@@ -29,64 +107,80 @@ async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 			: localizationManager.m_mapTokens.get(token) ??
 				localizationManager.m_mapFallbackTokens.get(token) ??
 				"LAUNCH OPTIONS";
+
+	const appDetails = globalThis.window.appDetailsStore.GetAppDetails(appId);
+	let strOptions = appDetails ? appDetails.strLaunchOptions : "";
+	const PlayBar = playSectionClasses;
+	
+	const inputSelector = `#launch-options-input-${appId}`;
 	const shortcut = (
-		<div
-			className={`${PlayBar.GameStat} ${PlayBar.LastPlayed} Panel`}
-		>
-			<div className={PlayBar.GameStatRight}>
-				<div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px" }}>
-					<div className={PlayBar.PlayBarLabel}>
-						{launchOptionsLabel}
-					</div>
-					<TextField 
-						id={`launch-options-input-${appId}`}
-						onChange={(e) => { 
-							globalThis.window.SteamClient.Apps.SetAppLaunchOptions(appId, e.currentTarget.value);
-						}}
-						spellCheck="false" 
-						style={{
-							width: "150px",
-							height: "12px",
-							fontSize: "12px",
-							boxSizing: "border-box",
-							fontFamily: "\"Motiva Sans\", Arial, Helvetica, sans-serif",
-							color: "hsla(0, 0%, 100%, .52)",
-							background: "rgba(59, 63, 72, 0.5)",
-						}}
-						
-						defaultValue={strOptions}
-					/>
+		<div className={PlayBar.GameStatRight}>
+			<div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px" }}>
+				<div 
+					className={PlayBar.PlayBarLabel}
+					ref={(labelElement) => {
+						if (!labelElement) return;
+
+						const field = labelElement.parentElement?.querySelector<HTMLElement>(
+							inputSelector,
+						);
+
+						if (field) {
+							field.style.width = `${labelElement.getBoundingClientRect().width}px`;
+						}
+					}}
+				>
+					{launchOptionsLabel}
 				</div>
+				<TextField 
+					id={`launch-options-input-${appId}`}
+					onChange={(e) => { 
+						globalThis.window.SteamClient.Apps.SetAppLaunchOptions(appId, e.currentTarget.value);
+					}}
+					spellCheck="false" 
+					style={{
+						width: "150px",
+						height: "12px",
+						fontSize: "12px",
+						boxSizing: "border-box",
+						fontFamily: "\"Motiva Sans\", Arial, Helvetica, sans-serif",
+						color: "hsla(0, 0%, 100%, .52)",
+						background: "rgba(59, 63, 72, 0.5)",
+					}}
+					
+					defaultValue={strOptions}
+				/>
 			</div>
 		</div>
 	);
 
-	const adoPanel = await waitForElement(window.document.documentElement, adoPanelSelector);
-	if (!adoPanel) {
-		log('The AppDetailsOverviewPanel was not found within the timeout. Skipping rendering.');
+	const candidate = await waitForElement(
+		window.document.documentElement,
+		targetWaitSelector,
+	);
+
+	if (!candidate) {
+		log("No stats section with a Play Time anchor or Play button anchor was found. Skipping rendering.");
 		return;
 	}
 
-	const parent = adoPanel.querySelector(`.${PlayBar.GameStatsSection}`);
-	if (!parent) {
-		log('Parent element not found. Skipping rendering.');
+	const target = findVisibleStatsTarget(window);
+	if (!target) {
+		log("No visible stats section with a Play Time anchor or Play button anchor was found. Skipping rendering.");
 		return;
 	}
 
-	if (parent.querySelector(`#launch-options-input-${appId}`)) {
-		log('Launch options input already exists. Skipping rendering.');
+	const { parent, anchor } = target;
+
+	
+
+	if (parent.querySelector(inputSelector)) {
+		log("Launch options input already exists. Skipping rendering.");
 		return;
 	}
 
-	const anchor = adoPanel.querySelector(`.${PlayBar.GameStat}.GameStat.${PlayBar.Playtime}.Playtime`);
-	if (anchor) {
-		log('Anchor element found. Inserting component after anchor.');
-		renderComponent(parent, shortcut, anchor);
-	}
-	else {
-		log('Anchor element not found. Appending component to parent.');
-		renderComponent(parent, shortcut);
-	}
+	const shortcutContainerClass = `${PlayBar.GameStat} ${PlayBar.LastPlayed} Panel`;
+	renderComponent(parent, shortcut, anchor, shortcutContainerClass);
 }
 
 function initializePlugin(): () => void {
@@ -124,8 +218,10 @@ function initializePlugin(): () => void {
 
 				await patch(pw, appId);
 				window.SteamClient.Apps.RegisterForAppDetails(appId, (app) => {
-					const adoPanel = pw.document.querySelector(adoPanelSelector);
-					const launchOptionsInput = adoPanel?.querySelector(`#launch-options-input-${app.unAppID}`);
+					const launchOptionsInput = pw.document.querySelector<HTMLInputElement>(
+						`#launch-options-input-${app.unAppID}`,
+					);
+
 					if (!launchOptionsInput) {
 						log('Launch options input not found in AppDetailsOverviewPanel.');
 						return;

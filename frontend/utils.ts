@@ -1,8 +1,9 @@
 import { ReactNode } from 'react';
 import { createRoot } from "react-dom/client";
 
-export function renderComponent(parent: Element, component: ReactNode, anchor?: Element) {
+export function renderComponent(parent: Element, component: ReactNode, anchor?: Element, className : string = "") {
 	const container = window.document.createElement('div');
+    container.className = className;
 	createRoot(container).render(component);
 	if (anchor) {
 		anchor.insertAdjacentElement("afterend", container);
