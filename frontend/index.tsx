@@ -1,11 +1,11 @@
-import { definePlugin, playSectionClasses, TextField } from 'millennium';
+import { definePlugin, playSectionClasses, TextField, Navigation } from 'millennium';
 import { log, renderComponent, waitForElement } from './utils';
 import { onPopupCreate, onLocationChange, PopupType } from 'steambrew-utils/watchers';
 
-const parentSelector = `.${playSectionClasses.GameStatsSection}`;
-const anchorSelector = `.${playSectionClasses.GameStat}.${playSectionClasses.Playtime}`;
-const playButtonSelector = `.${playSectionClasses.ActionSection} [role="button"]`;
-const targetWaitSelector = `${parentSelector} ${anchorSelector}, ${playButtonSelector}`;
+const parentElemSelector = `.${playSectionClasses.GameStatsSection}`;
+const anchorElemSelector = `.${playSectionClasses.GameStat}.${playSectionClasses.Playtime}`;
+const playButtonElemSelector = `.${playSectionClasses.ActionSection} [role="button"]`;
+const statsSectionElemSelector = `${parentElemSelector} ${anchorElemSelector}, ${playButtonElemSelector}`;
 
 async function patch(window: Window, appId: number) {
 	const details = globalThis.window.appDetailsStore.GetAppDetails(appId);
@@ -16,9 +16,7 @@ async function patch(window: Window, appId: number) {
 	await renderLaunchOptionsShortcut(window, appId);
 }
 
-function findVisibleStatsTarget(
-    window: Window,
-): { parent: Element; anchor: Element } | undefined {
+function findVisibleStatsTarget(window: Window): { parent: Element; anchor: Element } | undefined {
     const achievementsSelector = `.${playSectionClasses.MiniAchievements}`;
     const candidates: Array<{
         parent: Element;
@@ -27,10 +25,8 @@ function findVisibleStatsTarget(
         hasAchievements: boolean;
     }> = [];
 
-    for (const parent of Array.from(
-        window.document.querySelectorAll(parentSelector),
-    )) {
-        const anchor = parent.querySelector(anchorSelector);
+    for (const parent of Array.from(window.document.querySelectorAll(parentElemSelector))) {
+        const anchor = parent.querySelector(anchorElemSelector);
         if (!anchor) continue;
 
         const rect = anchor.getBoundingClientRect();
@@ -54,20 +50,13 @@ function findVisibleStatsTarget(
     }
 
     if (candidates.length > 0) {
-        const withAchievements = candidates.filter(
-            (candidate) => candidate.hasAchievements,
-        );
+        const withAchievements = candidates.filter((candidate) => candidate.hasAchievements);
         const pool = withAchievements.length > 0 ? withAchievements : candidates;
-        const target = pool.reduce((lowest, candidate) =>
-            candidate.top > lowest.top ? candidate : lowest,
-        );
-
+        const target = pool.reduce((lowest, candidate) => candidate.top > lowest.top ? candidate : lowest);
         return { parent: target.parent, anchor: target.anchor };
     }
 
-    const playButtonCandidates = Array.from(
-        window.document.querySelectorAll(playButtonSelector),
-    )
+    const playButtonCandidates = Array.from(window.document.querySelectorAll(playButtonElemSelector))
         .map((button) => ({
             button,
             rect: button.getBoundingClientRect(),
@@ -82,32 +71,37 @@ function findVisibleStatsTarget(
             rect.top < window.innerHeight
         );
 
-    if (playButtonCandidates.length === 0) return undefined;
+    if (playButtonCandidates.length === 0) {
+		return undefined;
+	}
 
     const selected = playButtonCandidates.reduce((lowest, candidate) =>
         candidate.rect.top > lowest.rect.top ? candidate : lowest,
     );
     const parent = selected.button.parentElement;
 
-    if (!parent) return undefined;
+    if (!parent) {
+		return undefined;
+	}
 
     return { parent, anchor: selected.button };
 }
 
-async function renderLaunchOptionsShortcut(window: Window, appId: number) {
-	const localizationManager = globalThis.window.LocalizationManager as
-		Window["LocalizationManager"] & {
-			LocalizeString(token: string): string;
-		};
-	const token = "AppProperties_LaunchOptionsSection";
-	const label = localizationManager.LocalizeString(`#${token}`);
-	const launchOptionsLabel =
-		label && label !== `#${token}`
-			? label
-			: localizationManager.m_mapTokens.get(token) ??
-				localizationManager.m_mapFallbackTokens.get(token) ??
-				"LAUNCH OPTIONS";
+function getLocalizedLaunchOptionsText(): string {
+	const localizationManager = globalThis.window.LocalizationManager as Window["LocalizationManager"] & {
+		LocalizeString(token: string): string;
+	};
 
+	const launchOptionsPropToken = "AppProperties_LaunchOptionsSection";
+	const localizedLabelText = localizationManager.LocalizeString(`#${launchOptionsPropToken}`);
+	
+	return localizedLabelText && localizedLabelText !== `#${launchOptionsPropToken}` ? 
+		localizedLabelText : localizationManager.m_mapTokens.get(launchOptionsPropToken) ??
+		localizationManager.m_mapFallbackTokens.get(launchOptionsPropToken) ?? 
+		"LAUNCH OPTIONS";
+}
+
+async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 	const appDetails = globalThis.window.appDetailsStore.GetAppDetails(appId);
 	let strOptions = appDetails ? appDetails.strLaunchOptions : "";
 	const PlayBar = playSectionClasses;
@@ -118,8 +112,14 @@ async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 			<div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px" }}>
 				<div 
 					className={PlayBar.PlayBarLabel}
+					style={{ cursor: "pointer" }}
+					onClick={() => {
+						globalThis.window.SteamClient.Apps.OpenAppSettingsDialog(appId, "general");
+					}}
 					ref={(labelElement) => {
-						if (!labelElement) return;
+						if (!labelElement) {
+							return;
+						}
 
 						const field = labelElement.parentElement?.querySelector<HTMLElement>(
 							inputSelector,
@@ -127,10 +127,10 @@ async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 
 						if (field) {
 							field.style.width = `${labelElement.getBoundingClientRect().width}px`;
-						}
+						};
 					}}
 				>
-					{launchOptionsLabel}
+					{getLocalizedLaunchOptionsText()}
 				</div>
 				<TextField 
 					id={`launch-options-input-${appId}`}
@@ -156,7 +156,7 @@ async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 
 	const candidate = await waitForElement(
 		window.document.documentElement,
-		targetWaitSelector,
+		statsSectionElemSelector
 	);
 
 	if (!candidate) {
@@ -172,29 +172,24 @@ async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 
 	const { parent, anchor } = target;
 
-	
-
 	if (parent.querySelector(inputSelector)) {
 		log("Launch options input already exists. Skipping rendering.");
 		return;
 	}
 
-	const shortcutContainerClass = `${PlayBar.GameStat} ${PlayBar.LastPlayed} Panel`;
-	renderComponent(parent, shortcut, anchor, shortcutContainerClass);
+	renderComponent(parent, shortcut, anchor, `${PlayBar.GameStat} ${PlayBar.LastPlayed} Panel`);
 }
 
 function initializePlugin(): () => void {
 	let unregisterLocChange: (() => void) | undefined;
 	const { Unregister: unregisterCreate } = onPopupCreate((popup, type) => {
 		const pw = popup?.window ?? undefined;
-		if (!pw)
-		{
+		if (!pw) {
 			log("The popup window was not available.");
 			return;
 		}
 
-		if (type !== PopupType.Desktop && type !== PopupType.Gamepad)
-		{
+		if (type !== PopupType.Desktop && type !== PopupType.Gamepad) {
 			log('Ignoring invalid popup type: ', type);
 			return;
 		}
@@ -229,7 +224,7 @@ function initializePlugin(): () => void {
 
 					launchOptionsInput.value = app?.strLaunchOptions ?? "";
 				});
-			},
+			}
 		);
   	});
 	
