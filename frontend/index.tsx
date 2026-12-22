@@ -1,11 +1,9 @@
-import { definePlugin, playSectionClasses, TextField, Navigation } from 'millennium';
-import { log, renderComponent, waitForElement } from './utils';
+import { definePlugin, playSectionClasses, TextField } from 'millennium';
+import { log, renderComponent, waitForAllElements } from './utils';
 import { onPopupCreate, onLocationChange, PopupType } from 'steambrew-utils/watchers';
 
-const parentElemSelector = `.${playSectionClasses.GameStatsSection}`;
-const anchorElemSelector = `.${playSectionClasses.GameStat}.${playSectionClasses.Playtime}`;
-const playButtonElemSelector = `.${playSectionClasses.ActionSection} [role="button"]`;
-const statsSectionElemSelector = `${parentElemSelector} ${anchorElemSelector}, ${playButtonElemSelector}`;
+const PARENT_STATS_SECTION_SELECTOR = `.${playSectionClasses.GameStatsSection}`;
+const PLAY_TIME_SELECTOR = `.${playSectionClasses.GameStat}.${playSectionClasses.Playtime}`;
 
 async function patch(window: Window, appId: number) {
 	const details = globalThis.window.appDetailsStore.GetAppDetails(appId);
@@ -16,77 +14,34 @@ async function patch(window: Window, appId: number) {
 	await renderLaunchOptionsShortcut(window, appId);
 }
 
-function findVisibleStatsTarget(window: Window): { parent: Element; anchor: Element } | undefined {
-    const achievementsSelector = `.${playSectionClasses.MiniAchievements}`;
+async function findVisibleStatsTarget(window: Window): Promise<{ parent: Element, anchor: Element | undefined } | undefined> {
     const candidates: Array<{
         parent: Element;
-        anchor: Element;
+        anchor: Element | undefined;
         top: number;
-        hasAchievements: boolean;
     }> = [];
 
-    for (const parent of Array.from(window.document.querySelectorAll(parentElemSelector))) {
-        const anchor = parent.querySelector(anchorElemSelector);
-        if (!anchor) {
-			continue;
-		}
-
-        const rect = anchor.getBoundingClientRect();
-        if (
-            rect.width === 0 ||
-            rect.height === 0 ||
-            rect.right <= 0 ||
-            rect.bottom <= 0 ||
-            rect.left >= window.innerWidth ||
-            rect.top >= window.innerHeight
-        ) {
-            continue;
-        }
-
-        candidates.push({
-            parent,
-            anchor,
-            top: rect.top,
-            hasAchievements: !!parent.querySelector(achievementsSelector),
-        });
-    }
+	const statsSectionElems = await waitForAllElements(window.document.documentElement, PARENT_STATS_SECTION_SELECTOR);
+	if (!statsSectionElems)
+	{
+		return undefined;
+	}
+	
+	statsSectionElems.forEach((elem) => {
+		let tempAnchor = elem.querySelector(PLAY_TIME_SELECTOR) ?? undefined;
+		candidates.push({
+			parent: elem,
+			anchor: tempAnchor,
+			top: elem.getBoundingClientRect().top
+		});
+	});
 
     if (candidates.length > 0) {
-        const withAchievements = candidates.filter((candidate) => candidate.hasAchievements);
-        const pool = withAchievements.length > 0 ? withAchievements : candidates;
-        const target = pool.reduce((lowest, candidate) => candidate.top > lowest.top ? candidate : lowest);
-        return { parent: target.parent, anchor: target.anchor };
+        const target = candidates.reduce((lowest, candidate) => candidate.top > lowest.top ? candidate : lowest);
+        return { parent: target.parent,  anchor: target.anchor };
     }
 
-    const playButtonCandidates = Array.from(window.document.querySelectorAll(playButtonElemSelector))
-        .map((button) => ({
-            button,
-            rect: button.getBoundingClientRect(),
-        }))
-        .filter(({ button, rect }) =>
-            !!button.textContent?.trim() &&
-            rect.width > 0 &&
-            rect.height > 0 &&
-            rect.right > 0 &&
-            rect.bottom > 0 &&
-            rect.left < window.innerWidth &&
-            rect.top < window.innerHeight
-        );
-
-    if (playButtonCandidates.length === 0) {
-		return undefined;
-	}
-
-    const selected = playButtonCandidates.reduce((lowest, candidate) =>
-        candidate.rect.top > lowest.rect.top ? candidate : lowest,
-    );
-    const parent = selected.button.parentElement;
-
-    if (!parent) {
-		return undefined;
-	}
-
-    return { parent, anchor: selected.button };
+	return undefined;
 }
 
 function getLocalizedLaunchOptionsText(): string {
@@ -156,19 +111,9 @@ async function renderLaunchOptionsShortcut(window: Window, appId: number) {
 		</div>
 	);
 
-	const candidate = await waitForElement(
-		window.document.documentElement,
-		statsSectionElemSelector
-	);
-
-	if (!candidate) {
-		log("No stats section with a Play Time anchor or Play button anchor was found. Skipping rendering.");
-		return;
-	}
-
-	const target = findVisibleStatsTarget(window);
+	const target = await findVisibleStatsTarget(window);
 	if (!target) {
-		log("No visible stats section with a Play Time anchor or Play button anchor was found. Skipping rendering.");
+		log("No visible stats section was found. Skipping rendering.");
 		return;
 	}
 
