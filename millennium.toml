@@ -1,7 +1,7 @@
 [plugin]
 id = "launch.options.shortcut"
 name = "Launch Options Shortcut"
-version = "1.0.0"
+version = "1.0.1"
 author = "UnculturedHack"
 description = "Makes a game's launch options more accessible by adding a shortcut on each game's library page."
 
